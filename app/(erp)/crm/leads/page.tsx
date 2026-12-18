@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser, leadScopeWhere, hasExecPortal } from "@/lib/rbac";
 import { parseSearchParams } from "@/lib/leads/search";
 import { getLeadRows } from "@/lib/leads/data";
-import { getStagesLite, getSalespeople, getSavedFilters, getTagsLite } from "@/lib/queries/meta";
+import { getSalespeople, getSavedFilters, getTagsLite } from "@/lib/queries/meta";
+import { getDefaultPipelineStages } from "@/lib/queries/pipelines";
 import { ViewShell } from "@/components/crm/ViewShell";
 import { ListView } from "@/components/crm/list/ListView";
 
@@ -18,13 +19,14 @@ export default async function LeadsListPage({
   const state = parseSearchParams(searchParams);
   const scopeWhere = await leadScopeWhere(user);
 
-  const [rows, stages, salespeople, savedFilters, tags] = await Promise.all([
+  const [rows, defaultPipeline, salespeople, savedFilters, tags] = await Promise.all([
     getLeadRows(state, user.id, scopeWhere),
-    getStagesLite(),
+    getDefaultPipelineStages(),
     getSalespeople(),
     getSavedFilters(user.id),
     getTagsLite(),
   ]);
+  const stages = defaultPipeline.stages;
 
   return (
     <ViewShell

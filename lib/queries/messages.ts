@@ -6,6 +6,7 @@ export type ChatUser = {
   email: string;
   role: string;
   color: number;
+  image: string | null;
 };
 
 export type Conversation = {
@@ -47,7 +48,7 @@ export async function getConversations(userId: string): Promise<Conversation[]> 
     prisma.user.findMany({
       where: { id: { not: userId } },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true, role: true, color: true },
+      select: { id: true, name: true, email: true, role: true, color: true, image: true },
     }),
     prisma.directMessage.findMany({
       where: { OR: [{ senderId: userId }, { recipientId: userId }] },
@@ -72,7 +73,7 @@ export async function getConversations(userId: string): Promise<Conversation[]> 
   const rows: Conversation[] = users.map((u) => {
     const l = last.get(u.id);
     return {
-      user: { id: u.id, name: u.name || u.email, email: u.email, role: u.role, color: u.color },
+      user: { id: u.id, name: u.name || u.email, email: u.email, role: u.role, color: u.color, image: u.image },
       lastBody: l?.body ?? null,
       lastAt: l ? l.at.toISOString() : null,
       lastFromMe: l?.fromMe ?? false,

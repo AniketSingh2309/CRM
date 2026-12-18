@@ -72,12 +72,26 @@ export type PipelineColumn = {
   progress: { planned: number; today: number; overdue: number; none: number };
 };
 
-export async function getPipeline(state: SearchState, userId: string, scopeWhere?: Prisma.LeadWhereInput): Promise<PipelineColumn[]> {
-  const where = buildWhere(state, userId, scopeWhere);
-  const [stages, leads] = await Promise.all([
-    prisma.stage.findMany({ orderBy: { sequence: "asc" } }),
-    prisma.lead.findMany({ where, select: CARD_SELECT, orderBy: { updatedAt: "desc" }, take: 1000 }),
-  ]);
+export async function getPipeline(
+  state: SearchState,
+  userId: string,
+  scopeWhere?: Prisma.LeadWhereInput,
+  pipelineId?: string
+): Promise<PipelineColumn[]> {
+  const base = buildWhere(state, userId, scopeWhere);
+  const stages = await prisma.stage.findMany({
+    where: pipelineId ? { pipelineId } : {},
+    orderBy: { sequence: "asc" },
+  });
+  const stageIds = stages.map((s) => s.id);
+  // only leads whose stage is in this pipeline
+  const where: Prisma.LeadWhereInput = { AND: [base, { stageId: { in: stageIds } }] };
+  const leads = await prisma.lead.findMany({
+    where,
+    select: CARD_SELECT,
+    orderBy: { updatedAt: "desc" },
+    take: 1000,
+  });
 
   const cards = leads.map(toCard);
   const byStage = new Map<string, LeadCard[]>();

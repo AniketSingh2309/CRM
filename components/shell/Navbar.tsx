@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { ChevronDown, LogOut, Settings, KeyRound, Plug, BarChart3, Users } from "lucide-react";
+import { ChevronDown, LogOut, Settings, KeyRound, Plug, BarChart3, Users, UserCircle, GitBranch } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { RoleBadge } from "@/components/ui/RoleBadge";
 import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuLabel } from "@/components/ui/menu";
@@ -79,6 +79,16 @@ export function Navbar({
           </>
         )}
 
+        {/* CEO/COO: no lead-management surfaces, but they can inspect every
+            user's pipeline deeply via the switcher on the board. */}
+        {execPortal && (
+          <NavLink href="/crm/pipeline" active={isActive("/crm/pipeline")}>
+            <span className="inline-flex items-center gap-1">
+              <GitBranch size={14} /> Pipelines
+            </span>
+          </NavLink>
+        )}
+
         {/* Reporting */}
         <Menu>
           <MenuTrigger className="flex items-center gap-1 rounded px-3 py-1.5 text-md hover:bg-white/10 data-[state=open]:bg-white/10">
@@ -132,6 +142,9 @@ export function Navbar({
           </MenuTrigger>
           <MenuContent align="end">
             <MenuLabel>{user.email}</MenuLabel>
+            <MenuItem asChildHref="/settings/profile">
+              <UserCircle size={15} /> My Profile
+            </MenuItem>
             <MenuItem asChildHref="/settings/integrations">
               <Plug size={15} /> My Integrations
             </MenuItem>

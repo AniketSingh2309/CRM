@@ -1,10 +1,11 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser, leadScopeWhere, canManageSettings, hasExecPortal } from "@/lib/rbac";
+import { getCurrentUser, leadScopeWhere } from "@/lib/rbac";
 import { parseSearchParams } from "@/lib/leads/search";
 import { getPipeline } from "@/lib/leads/data";
-import { getStagesLite, getSalespeople, getSavedFilters } from "@/lib/queries/meta";
+import { getSalespeople, getSavedFilters } from "@/lib/queries/meta";
+import { getAccessiblePipelines } from "@/lib/queries/pipelines";
 import { ViewShell } from "@/components/crm/ViewShell";
 import { KanbanBoard } from "@/components/crm/kanban/KanbanBoard";
+import { PipelineSwitcher } from "@/components/crm/PipelineSwitcher";
 
 export const dynamic = "force-dynamic";
 
@@ -13,31 +14,47 @@ export default async function PipelinePage({
 }: {
   searchParams: Record<string, string | string[] | undefined>;
 }) {
+  // CEO / COO reach this board to inspect any user's pipeline deeply via the
+  // switcher (their scope resolves to "all"); they are no longer redirected away.
   const user = (await getCurrentUser())!;
-  if (hasExecPortal(user.role)) redirect("/crm/team");
   const state = parseSearchParams(searchParams);
   const scopeWhere = await leadScopeWhere(user);
 
-  const [columns, stages, salespeople, savedFilters] = await Promise.all([
-    getPipeline(state, user.id, scopeWhere),
-    getStagesLite(),
+  const pipelines = await getAccessiblePipelines(user);
+  const requested = typeof searchParams.pipeline === "string" ? searchParams.pipeline : undefined;
+  const current =
+    (requested && pipelines.find((p) => p.id === requested)) ||
+    pipelines.find((p) => p.isDefault) ||
+    pipelines[0];
+
+  const [columns, salespeople, savedFilters] = await Promise.all([
+    getPipeline(state, user.id, scopeWhere, current?.id),
     getSalespeople(),
     getSavedFilters(user.id),
   ]);
 
+  const stages = columns.map((c) => ({ id: c.stage.id, name: c.stage.name }));
   const total = columns.reduce((n, c) => n + c.count, 0);
 
   return (
-    <ViewShell
-      breadcrumb="Pipeline"
-      state={state}
-      currentView="kanban"
-      total={total}
-      savedFilters={savedFilters}
-      stages={stages}
-      salespeople={salespeople}
-    >
-      <KanbanBoard columns={columns} salespeople={salespeople} isAdmin={canManageSettings(user.role)} />
-    </ViewShell>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {current && <PipelineSwitcher current={current} pipelines={pipelines} />}
+      <ViewShell
+        breadcrumb="Pipeline"
+        state={state}
+        currentView="kanban"
+        total={total}
+        savedFilters={savedFilters}
+        stages={stages}
+        salespeople={salespeople}
+      >
+        <KanbanBoard
+          columns={columns}
+          salespeople={salespeople}
+          isAdmin={!!current?.canEdit}
+          pipelineId={current?.id ?? ""}
+        />
+      </ViewShell>
+    </div>
   );
 }

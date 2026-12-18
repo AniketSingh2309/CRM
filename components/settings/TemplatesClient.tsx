@@ -16,7 +16,7 @@ export function TemplatesClient({ templates }: { templates: Template[] }) {
   const [editing, setEditing] = useState<Template | null>(null);
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto w-full max-w-6xl p-6">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-xl font-bold tracking-tight text-gray-900">Email <Hl>Templates</Hl></h1>
         <button className="o-btn o-btn-primary" onClick={() => setEditing({ id: "", name: "", subject: "", bodyHtml: "<p></p>" })}>

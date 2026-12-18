@@ -25,10 +25,19 @@ export default async function LeadFormPage({
   const scopeWhere = scopeLeadWhere(scope);
 
   const state = parseSearchParams(searchParams);
+  // Stages shown in the status bar are those of the lead's OWN pipeline.
+  const leadStage = await prisma.stage.findUnique({
+    where: { id: detail.lead.stageId },
+    select: { pipelineId: true },
+  });
   const [salespeople, tags, stages, templates, neighbors] = await Promise.all([
     getSalespeople(),
     getTagsLite(),
-    prisma.stage.findMany({ orderBy: { sequence: "asc" }, select: { id: true, name: true, isWon: true } }),
+    prisma.stage.findMany({
+      where: leadStage?.pipelineId ? { pipelineId: leadStage.pipelineId } : {},
+      orderBy: { sequence: "asc" },
+      select: { id: true, name: true, isWon: true },
+    }),
     prisma.emailTemplate.findMany({ orderBy: { name: "asc" } }),
     getNeighbors(state, user.id, params.id, scopeWhere),
   ]);

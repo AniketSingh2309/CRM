@@ -3,15 +3,15 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ChevronDown, ChevronRight, ArrowUpDown, Download } from "lucide-react";
+import { ChevronDown, ChevronRight, ArrowUpDown, Download, MoreVertical, Trash2 } from "lucide-react";
 import type { LeadRow } from "@/lib/leads/data";
 import type { GroupByKey } from "@/lib/leads/search";
 import { PriorityStars, TagPill } from "@/components/crm/bits";
 import { Avatar } from "@/components/ui/avatar";
-import { Menu, MenuTrigger, MenuContent, MenuItem, MenuLabel } from "@/components/ui/menu";
+import { Menu, MenuTrigger, MenuContent, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/menu";
 import { formatINR, cn } from "@/lib/utils";
 import { ACTIVITY_STATE_COLOR } from "@/lib/ist";
-import { bulkAssign, bulkChangeStage, bulkAddTag, bulkArchive } from "@/app/actions/leads";
+import { bulkAssign, bulkChangeStage, bulkAddTag, bulkArchive, deleteLeads } from "@/app/actions/leads";
 import { useToast } from "@/components/ui/toast";
 
 type Meta = {
@@ -82,6 +82,31 @@ export function ListView({
     }
   }
 
+  async function doDelete(deleteIds: string[]) {
+    if (deleteIds.length === 0) return;
+    const many = deleteIds.length > 1;
+    if (
+      !confirm(
+        many
+          ? `Permanently delete ${deleteIds.length} leads? This also removes their calls, meetings, activities and chatter. This cannot be undone.`
+          : "Permanently delete this lead? This also removes its calls, meetings, activities and chatter. This cannot be undone."
+      )
+    )
+      return;
+    const res = await deleteLeads(deleteIds);
+    if (!res.ok) {
+      toast({ kind: "danger", title: "Delete failed", message: res.error });
+      return;
+    }
+    const { deleted, blocked } = res.data ?? { deleted: 0, blocked: 0 };
+    toast({
+      title: `Deleted ${deleted} ${deleted === 1 ? "lead" : "leads"}`,
+      message: blocked > 0 ? `${blocked} skipped — not yours to delete.` : undefined,
+    });
+    setSelected(new Set());
+    router.refresh();
+  }
+
   const ids = [...selected];
 
   return (
@@ -112,6 +137,13 @@ export function ListView({
                 </MenuItem>
               ))}
               <MenuItem onSelect={() => doBulk(() => bulkArchive(ids))}>Archive</MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                className="text-o-danger"
+                onSelect={() => doDelete(ids)}
+              >
+                <Trash2 size={14} /> Delete {selected.size} {selected.size === 1 ? "lead" : "leads"}…
+              </MenuItem>
             </MenuContent>
           </Menu>
           <button className="o-btn o-btn-ghost py-1" onClick={() => exportCsv(rows.filter((r) => selected.has(r.id)))}>
@@ -142,7 +174,7 @@ export function ListView({
         </thead>
         <tbody>
           {groups.map((g) => (
-            <GroupBlock key={g.key} group={g} selected={selected} toggle={toggle} />
+            <GroupBlock key={g.key} group={g} selected={selected} toggle={toggle} onDelete={doDelete} />
           ))}
           {rows.length === 0 && (
             <tr>
@@ -171,10 +203,12 @@ function GroupBlock({
   group,
   selected,
   toggle,
+  onDelete,
 }: {
   group: Group;
   selected: Set<string>;
   toggle: (id: string) => void;
+  onDelete: (ids: string[]) => void;
 }) {
   const [open, setOpen] = useState(true);
   const grouped = group.key !== "__all__";
@@ -225,9 +259,23 @@ function GroupBlock({
               )}
             </td>
             <td className="px-2 py-2.5">
-              {r.activityState !== "none" && (
-                <span className="inline-block h-2 w-2 rounded-full" style={{ background: ACTIVITY_STATE_COLOR[r.activityState] }} />
-              )}
+              <div className="flex items-center justify-end gap-1.5">
+                {r.activityState !== "none" && (
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: ACTIVITY_STATE_COLOR[r.activityState] }} />
+                )}
+                <Menu>
+                  <MenuTrigger className="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700">
+                    <MoreVertical size={15} />
+                  </MenuTrigger>
+                  <MenuContent align="end">
+                    <MenuItem asChildHref={`/crm/leads/${r.id}`}>Open</MenuItem>
+                    <MenuSeparator />
+                    <MenuItem className="text-o-danger" onSelect={() => onDelete([r.id])}>
+                      <Trash2 size={14} /> Delete lead…
+                    </MenuItem>
+                  </MenuContent>
+                </Menu>
+              </div>
             </td>
           </tr>
         ))}

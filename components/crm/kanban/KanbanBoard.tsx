@@ -6,15 +6,15 @@ import {
   DndContext, DragOverlay, PointerSensor, useSensor, useSensors,
   useDraggable, useDroppable, type DragStartEvent, type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus, MoreVertical, ChevronRight } from "lucide-react";
+import { Plus, MoreVertical, ChevronRight, Trash2, Check, X } from "lucide-react";
 import type { PipelineColumn, LeadCard } from "@/lib/leads/data";
 import { KanbanCard } from "./KanbanCard";
 import { QuickCreate } from "./QuickCreate";
 import { ActivityProgressBar } from "@/components/crm/bits";
 import { LostReasonDialog } from "@/components/crm/LostReasonDialog";
-import { Menu, MenuTrigger, MenuContent, MenuItem } from "@/components/ui/menu";
+import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { formatINRCompact, cn } from "@/lib/utils";
-import { changeStage, markLeadWon } from "@/app/actions/leads";
+import { changeStage, markLeadWon, deleteLeads } from "@/app/actions/leads";
 import { updateStage, deleteStage, createStage } from "@/app/actions/settings";
 import { useToast } from "@/components/ui/toast";
 import { fx } from "@/lib/fx";
@@ -23,10 +23,12 @@ export function KanbanBoard({
   columns: initial,
   salespeople,
   isAdmin,
+  pipelineId,
 }: {
   columns: PipelineColumn[];
   salespeople: { id: string; name: string | null; email: string }[];
   isAdmin: boolean;
+  pipelineId: string;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -122,7 +124,7 @@ export function KanbanBoard({
               wonCardId={wonCardId}
             />
           ))}
-          {isAdmin && <AddStageColumn />}
+          {isAdmin && <AddStageColumn pipelineId={pipelineId} />}
         </div>
 
         <DragOverlay>
@@ -168,6 +170,47 @@ function Column({
   const router = useRouter();
   const { toast } = useToast();
   const [folded, setFolded] = useState(col.stage.isFolded);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [deleting, startDelete] = useTransition();
+
+  const allSelected = col.leads.length > 0 && selected.size === col.leads.length;
+
+  function toggleSel(id: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+  function exitSelect() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+  function deleteSelected() {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    if (
+      !confirm(
+        `Permanently delete ${ids.length} ${ids.length === 1 ? "lead" : "leads"}? This also removes their calls, meetings, activities and chatter. This cannot be undone.`
+      )
+    )
+      return;
+    startDelete(async () => {
+      const res = await deleteLeads(ids);
+      if (!res.ok) {
+        toast({ kind: "danger", title: "Delete failed", message: res.error });
+        return;
+      }
+      const { deleted, blocked } = res.data ?? { deleted: 0, blocked: 0 };
+      toast({
+        title: `Deleted ${deleted} ${deleted === 1 ? "lead" : "leads"}`,
+        message: blocked > 0 ? `${blocked} skipped — not yours to delete.` : undefined,
+      });
+      exitSelect();
+      router.refresh();
+    });
+  }
 
   if (folded) {
     return (
@@ -207,6 +250,17 @@ function Column({
           </MenuTrigger>
           <MenuContent align="end">
             <MenuItem onSelect={() => setFolded(true)}>Fold</MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              className="text-o-danger"
+              onSelect={() => {
+                setFolded(false);
+                setSelected(new Set());
+                setSelecting(true);
+              }}
+            >
+              <Trash2 size={14} /> Delete leads…
+            </MenuItem>
             {isAdmin && (
               <>
                 <MenuItem
@@ -240,16 +294,79 @@ function Column({
         <ActivityProgressBar progress={col.progress} />
       </div>
 
+      {selecting && (
+        <div className="mx-1 mb-1.5 flex items-center gap-2 rounded-o border border-[#f1d4d4] bg-red-50 px-2 py-1.5">
+          <span className="text-sm font-semibold text-gray-700">{selected.size} selected</span>
+          <button
+            className="text-xs font-semibold text-brand hover:underline"
+            onClick={() => setSelected(allSelected ? new Set() : new Set(col.leads.map((l) => l.id)))}
+          >
+            {allSelected ? "Clear" : "Select all"}
+          </button>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              className="o-btn o-btn-danger px-2 py-1"
+              disabled={deleting || selected.size === 0}
+              onClick={deleteSelected}
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+            <button
+              className="rounded p-1 text-gray-500 hover:bg-gray-200"
+              title="Cancel"
+              onClick={exitSelect}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-4">
         {quickOpen && <QuickCreate stageId={col.stage.id} salespeople={salespeople} onClose={onQuickToggle} />}
-        {col.leads.map((card) => (
-          <DraggableCard key={card.id} card={card} won={wonCardId === card.id} />
-        ))}
+        {col.leads.map((card) =>
+          selecting ? (
+            <SelectableCard
+              key={card.id}
+              card={card}
+              selected={selected.has(card.id)}
+              onToggle={() => toggleSel(card.id)}
+            />
+          ) : (
+            <DraggableCard key={card.id} card={card} won={wonCardId === card.id} />
+          )
+        )}
         {col.leads.length === 0 && !quickOpen && (
           <div className="rounded-o border border-dashed border-gray-300 py-6 text-center text-sm text-gray-400">
             No leads
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function SelectableCard({
+  card,
+  selected,
+  onToggle,
+}: {
+  card: LeadCard;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="relative cursor-pointer" onClick={onToggle}>
+      <span
+        className={cn(
+          "absolute right-2 top-2 z-20 flex h-5 w-5 items-center justify-center rounded border",
+          selected ? "border-brand bg-brand text-white" : "border-gray-300 bg-white text-transparent"
+        )}
+      >
+        <Check size={13} />
+      </span>
+      <div className={cn("pointer-events-none rounded-2xl", selected && "ring-2 ring-brand")}>
+        <KanbanCard card={card} />
       </div>
     </div>
   );
@@ -264,8 +381,9 @@ function DraggableCard({ card, won }: { card: LeadCard; won: boolean }) {
   );
 }
 
-function AddStageColumn() {
+function AddStageColumn({ pipelineId }: { pipelineId: string }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   return (
@@ -278,7 +396,11 @@ function AddStageColumn() {
               className="o-btn o-btn-primary"
               onClick={async () => {
                 if (name.trim()) {
-                  await createStage(name.trim());
+                  const res = await createStage(pipelineId, name.trim());
+                  if (!res.ok) {
+                    toast({ kind: "danger", title: "Could not add stage", message: res.error });
+                    return;
+                  }
                   setName("");
                   setAdding(false);
                   router.refresh();

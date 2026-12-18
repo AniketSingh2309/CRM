@@ -163,6 +163,12 @@ model User {
   dmSent         DirectMessage[] @relation("DMSent")
   dmReceived     DirectMessage[] @relation("DMReceived")
 
+  createdGroups    ChatGroup[]       @relation("GroupCreator")
+  groupMemberships ChatGroupMember[]
+  groupMessages    GroupMessage[]    @relation("GroupMsgSender")
+
+  pipelines Pipeline[] @relation("PipelineOwner")
+
   @@index([email])
   @@index([teamId])
 }
@@ -199,6 +205,53 @@ model TypingPing {
   @@index([toId, at])
 }
 
+/// A user-created group chat (shared thread). Created by managers / team leads.
+model ChatGroup {
+  id          String   @id @default(cuid())
+  name        String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User              @relation("GroupCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   ChatGroupMember[]
+  messages  GroupMessage[]
+
+  @@index([createdById])
+}
+
+/// Membership in a group chat, with per-member read bookmark for unread counts.
+model ChatGroupMember {
+  groupId    String
+  userId     String
+  lastReadAt DateTime?
+  joinedAt   DateTime  @default(now())
+
+  group ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+/// One message in a group chat. Shared by every member of the group.
+model GroupMessage {
+  id        String   @id @default(cuid())
+  groupId   String
+  senderId  String
+  body      String   @db.Text
+  fileKey   String?
+  fileName  String?
+  fileType  String?
+  fileSize  Int?
+  createdAt DateTime @default(now())
+
+  group  ChatGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender User      @relation("GroupMsgSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+}
+
 model Team {
   id            String   @id @default(cuid())
   name          String   @unique
@@ -210,6 +263,25 @@ model Team {
   members User[] @relation("TeamMembers")
 }
 
+/// A pipeline is a named board of stages. The one with isDefault=true (ownerId
+/// null) is the shared company pipeline everyone works in; users may also create
+/// their own private pipelines (ownerId set), visible to them and to higher
+/// authorities (manager/team-lead/COO/CEO) per the visibility scope.
+model Pipeline {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String? // null = shared company pipeline (the default)
+  isDefault Boolean  @default(false)
+  sequence  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner  User?   @relation("PipelineOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  stages Stage[]
+
+  @@index([ownerId])
+}
+
 model Stage {
   id           String  @id @default(cuid())
   name         String
@@ -218,12 +290,16 @@ model Stage {
   isFolded     Boolean @default(false)
   requirements String? @db.Text // tooltip shown on the column
 
+  pipelineId String?
+  pipeline   Pipeline? @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   leads Lead[]
 
   @@index([sequence])
+  @@index([pipelineId])
 }
 
 model Tag {

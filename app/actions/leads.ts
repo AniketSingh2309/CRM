@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser, requireAdmin, requireCan, canTransferLead } from "@/lib/rbac";
+import { requireUser, requireCan, canTransferLead, canDeleteLead, resolveScope } from "@/lib/rbac";
 import { run, type ActionResult } from "@/lib/actionResult";
 import { updateLead, markLost, markWon } from "@/lib/services/lead";
 import { runAutomations } from "@/lib/automation/engine";
@@ -56,6 +56,13 @@ export async function createLead(input: unknown): Promise<ActionResult<{ id: str
 
     const stageId =
       data.stageId ||
+      (
+        await prisma.stage.findFirst({
+          where: { pipeline: { isDefault: true } },
+          orderBy: { sequence: "asc" },
+          select: { id: true },
+        })
+      )?.id ||
       (await prisma.stage.findFirst({ orderBy: { sequence: "asc" }, select: { id: true } }))?.id;
     if (!stageId) return { ok: false, error: "No stages configured." };
 
@@ -142,6 +149,7 @@ export async function importLeads(input: {
     if (rows.length === 0) return { ok: false, error: "No rows to import." };
 
     const stages = await prisma.stage.findMany({
+      where: { pipeline: { isDefault: true } },
       orderBy: { sequence: "asc" },
       select: { id: true, name: true },
     });
@@ -368,13 +376,55 @@ export async function archiveLead(leadId: string, archived: boolean): Promise<Ac
   });
 }
 
+/**
+ * Which of the given leads the current user is allowed to permanently delete.
+ *   CEO / ADMIN  -> any lead
+ *   everyone else -> only leads whose salesperson is within their visibility
+ *                    scope (their own leads; COO: their whole office).
+ */
+async function filterDeletableLeadIds(leadIds: string[]): Promise<{ allowed: string[]; blocked: number }> {
+  const user = await requireUser();
+  const ids = [...new Set(leadIds.filter(Boolean))];
+  if (ids.length === 0) return { allowed: [], blocked: 0 };
+
+  const leads = await prisma.lead.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, salespersonId: true },
+  });
+
+  if (canDeleteLead(user.role)) return { allowed: leads.map((l) => l.id), blocked: 0 };
+
+  const scope = await resolveScope(user);
+  const inScope = (ownerId: string | null) =>
+    scope.all || (ownerId != null && scope.userIds.includes(ownerId));
+
+  const allowed = leads.filter((l) => inScope(l.salespersonId)).map((l) => l.id);
+  return { allowed, blocked: leads.length - allowed.length };
+}
+
+/** Permanently delete a single lead (and its calls/meetings/activities/chatter). */
 export async function deleteLead(leadId: string): Promise<ActionResult> {
   return run(async () => {
-    await requireAdmin();
-    await prisma.lead.delete({ where: { id: leadId } });
+    const { allowed } = await filterDeletableLeadIds([leadId]);
+    if (allowed.length === 0) return { ok: false, error: "You can only delete your own leads." };
+    await prisma.lead.delete({ where: { id: allowed[0] } });
     revalidatePath("/crm/pipeline");
     revalidatePath("/crm/leads");
     return { ok: true };
+  });
+}
+
+/** Permanently delete several leads at once. Skips any the user may not delete. */
+export async function deleteLeads(leadIds: string[]): Promise<ActionResult<{ deleted: number; blocked: number }>> {
+  return run(async () => {
+    const { allowed, blocked } = await filterDeletableLeadIds(leadIds);
+    if (allowed.length === 0) {
+      return { ok: false, error: "You can only delete your own leads." };
+    }
+    const res = await prisma.lead.deleteMany({ where: { id: { in: allowed } } });
+    revalidatePath("/crm/pipeline");
+    revalidatePath("/crm/leads");
+    return { ok: true, data: { deleted: res.count, blocked } };
   });
 }
 

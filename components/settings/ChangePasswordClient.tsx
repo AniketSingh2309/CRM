@@ -32,7 +32,7 @@ export function ChangePasswordClient() {
   }
 
   return (
-    <div className="mx-auto max-w-md p-6">
+    <div className="mx-auto w-full max-w-2xl p-6">
       <h1 className="mb-4 text-xl font-bold tracking-tight text-gray-900">Change <Hl>Password</Hl></h1>
 
       <div className="o-card p-5">

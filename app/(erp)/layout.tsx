@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/rbac";
 import { getSystrayActivities } from "@/lib/queries/systray";
 import { getUnreadCount } from "@/lib/queries/messages";
+import { getGroupUnreadTotal } from "@/lib/queries/groups";
 import { Navbar } from "@/components/shell/Navbar";
 import { FxOverlay } from "@/components/fx/FxOverlay";
 
@@ -9,10 +10,12 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const [{ items, badge }, unreadMessages] = await Promise.all([
+  const [{ items, badge }, dmUnread, groupUnread] = await Promise.all([
     getSystrayActivities(user.id),
     getUnreadCount(user.id),
+    getGroupUnreadTotal(user.id),
   ]);
+  const unreadMessages = dmUnread + groupUnread;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

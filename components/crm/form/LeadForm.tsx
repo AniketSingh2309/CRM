@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Phone, CalendarPlus, Mail, Trophy, ThumbsDown, Cloud, Check, ChevronLeft, ChevronRight,
-  Video, X, Users, Globe, Smartphone, ArrowRightLeft,
+  Video, X, Users, Globe, Smartphone, ArrowRightLeft, Trash2,
 } from "lucide-react";
 import type { LeadDetail } from "@/lib/leads/detail";
 import { StatusBar } from "./StatusBar";
@@ -21,7 +21,7 @@ import { ScheduleActivityDialog } from "./ScheduleActivityDialog";
 import { SendEmailDialog } from "./SendEmailDialog";
 import { LostReasonDialog } from "@/components/crm/LostReasonDialog";
 import { TransferLeadDialog } from "@/components/crm/TransferLeadDialog";
-import { updateLeadFields, markLeadWon } from "@/app/actions/leads";
+import { updateLeadFields, markLeadWon, deleteLead } from "@/app/actions/leads";
 import { cancelMeetingAction } from "@/app/actions/meetings";
 import { fx, originOf } from "@/lib/fx";
 import { formatIST } from "@/lib/ist";
@@ -196,6 +196,21 @@ export function LeadForm({
         {isAdmin && (
           <button className="o-btn o-btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft size={14} /> Transfer</button>
         )}
+        <button
+          className="o-btn o-btn-secondary text-o-danger"
+          onClick={async () => {
+            if (!confirm("Permanently delete this lead? This also removes its calls, meetings, activities and chatter. This cannot be undone.")) return;
+            const res = await deleteLead(lead.id);
+            if (!res.ok) {
+              toast({ kind: "danger", title: "Delete failed", message: res.error });
+              return;
+            }
+            toast({ title: "Lead deleted" });
+            router.push(`/crm/pipeline?${queryString}`);
+          }}
+        >
+          <Trash2 size={14} /> Delete
+        </button>
 
         <div className="ml-auto">
           <StatusBar

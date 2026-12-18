@@ -59,15 +59,21 @@ export async function updateLead(
 }
 
 export async function markLost(leadId: string, actorId: string, reason: string): Promise<Lead> {
-  const lead = await prisma.lead.update({
-    where: { id: leadId },
-    data: { active: false, lostAt: new Date(), lostReason: reason, probability: 0 },
+  // Mirror markWon: the lead STAYS active so its card remains visible in the
+  // "Lost" column of the pipeline (instead of vanishing). It is moved to the
+  // "Lost" stage of its OWN pipeline if one exists, and flagged lost.
+  const cur = await prisma.lead.findUnique({ where: { id: leadId }, select: { stage: { select: { pipelineId: true } } } });
+  const pipelineId = cur?.stage?.pipelineId ?? undefined;
+  const lostStage = await prisma.stage.findFirst({
+    where: { name: "Lost", ...(pipelineId ? { pipelineId } : {}) },
   });
-  // move to a "Lost" stage if one exists
-  const lostStage = await prisma.stage.findFirst({ where: { name: "Lost" } });
-  if (lostStage && lead.stageId !== lostStage.id) {
-    await prisma.lead.update({ where: { id: leadId }, data: { stageId: lostStage.id } });
-  }
+  const lead = await updateLead(leadId, actorId, {
+    ...(lostStage ? { stageId: lostStage.id } : {}),
+    active: true,
+    lostAt: new Date(),
+    lostReason: reason,
+    probability: 0,
+  });
   await prisma.message.create({
     data: {
       leadId,
@@ -80,7 +86,12 @@ export async function markLost(leadId: string, actorId: string, reason: string):
 }
 
 export async function markWon(leadId: string, actorId: string): Promise<Lead> {
-  const wonStage = await prisma.stage.findFirst({ where: { isWon: true }, orderBy: { sequence: "asc" } });
+  const cur = await prisma.lead.findUnique({ where: { id: leadId }, select: { stage: { select: { pipelineId: true } } } });
+  const pipelineId = cur?.stage?.pipelineId ?? undefined;
+  const wonStage = await prisma.stage.findFirst({
+    where: { isWon: true, ...(pipelineId ? { pipelineId } : {}) },
+    orderBy: { sequence: "asc" },
+  });
   const lead = await updateLead(leadId, actorId, {
     ...(wonStage ? { stageId: wonStage.id } : {}),
     wonAt: new Date(),

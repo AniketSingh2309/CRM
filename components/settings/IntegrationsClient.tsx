@@ -50,7 +50,7 @@ export function IntegrationsClient({
   const anyConnected = (status.gmailConnected || status.calendarConnected) && !status.needsReconnect;
 
   return (
-    <div className="mx-auto max-w-2xl p-6">
+    <div className="mx-auto w-full max-w-4xl p-6">
       <h1 className="mb-1 text-xl font-bold tracking-tight text-gray-900">My <Hl>Integrations</Hl></h1>
       <p className="mb-5 text-md text-gray-500">{status.email}</p>
 

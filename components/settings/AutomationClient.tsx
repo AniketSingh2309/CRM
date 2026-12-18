@@ -50,7 +50,7 @@ export function AutomationClient({ rules, stages }: { rules: Rule[]; stages: Sta
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto w-full max-w-6xl p-6">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-xl font-bold tracking-tight text-gray-900">Automation <Hl>Rules</Hl></h1>
         <button className="o-btn o-btn-primary" onClick={() => setCreating(true)}><Plus size={14} /> New rule</button>

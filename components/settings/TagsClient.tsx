@@ -18,7 +18,7 @@ export function TagsClient({ tags: initial }: { tags: Tag[] }) {
   const [color, setColor] = useState(1);
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto w-full max-w-6xl p-6">
       <h1 className="mb-4 text-xl font-bold tracking-tight text-gray-900">Category <Hl>Tags</Hl></h1>
 
       <div className="o-card mb-4 p-3">

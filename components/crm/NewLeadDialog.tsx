@@ -56,7 +56,8 @@ export function NewLeadDialog({
       const res = await createLead({
         ...form,
         expectedRevenue: form.expectedRevenue ? Number(form.expectedRevenue) : 0,
-        stageId: form.stageId || undefined,
+        // default to the first stage of the pipeline currently in view
+        stageId: form.stageId || stages[0]?.id || undefined,
         salespersonId: form.salespersonId || undefined,
         email: form.email || undefined,
       });

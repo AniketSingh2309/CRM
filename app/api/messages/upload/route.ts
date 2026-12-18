@@ -21,22 +21,31 @@ export async function POST(req: Request) {
   const me = session?.user?.id;
   if (!me) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
 
-  let b: { to?: string; fileName?: string; fileType?: string; size?: number };
+  let b: { to?: string; group?: string; fileName?: string; fileType?: string; size?: number };
   try {
     b = await req.json();
   } catch {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
 
-  const to = b.to;
-  if (!to) return NextResponse.json({ error: "missing recipient" }, { status: 400 });
-  if (to === me) return NextResponse.json({ error: "You can't message yourself." }, { status: 400 });
   if (typeof b.size === "number" && b.size > DM_MAX_BYTES) {
     return NextResponse.json({ error: "File exceeds the 1 GB limit." }, { status: 413 });
   }
 
-  const target = await prisma.user.findUnique({ where: { id: to }, select: { id: true } });
-  if (!target) return NextResponse.json({ error: "That user no longer exists." }, { status: 404 });
+  // Target is either a direct-message recipient (`to`) or a group (`group`).
+  if (b.group) {
+    const member = await prisma.chatGroupMember.findUnique({
+      where: { groupId_userId: { groupId: b.group, userId: me } },
+      select: { groupId: true },
+    });
+    if (!member) return NextResponse.json({ error: "You're not a member of this group." }, { status: 403 });
+  } else {
+    const to = b.to;
+    if (!to) return NextResponse.json({ error: "missing recipient" }, { status: 400 });
+    if (to === me) return NextResponse.json({ error: "You can't message yourself." }, { status: 400 });
+    const target = await prisma.user.findUnique({ where: { id: to }, select: { id: true } });
+    if (!target) return NextResponse.json({ error: "That user no longer exists." }, { status: 404 });
+  }
 
   const fileName = (b.fileName || "file").slice(0, 200);
   const fileType = (b.fileType || "application/octet-stream").slice(0, 150);

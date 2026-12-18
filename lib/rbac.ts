@@ -21,6 +21,7 @@ export {
   hasExecPortal,
   isAdmin,
   canBroadcast,
+  canCreateGroup,
   can,
 } from "@/lib/roles";
 
@@ -92,8 +93,8 @@ export type ResolvedScope = { all: true } | { all: false; userIds: string[] };
 
 /**
  * Resolves which salespeople's leads the given user may see.
- * CEO/ADMIN/TEAM_LEAD => everything; COO/MANAGER => their team's members;
- * TEAM (or a user with no team) => only themselves.
+ * CEO => everything; COO / MANAGER / TEAM_LEAD => the members of their own team
+ * (office); everyone else, or a user with no team => only themselves.
  */
 export async function resolveScope(user: SessionUser): Promise<ResolvedScope> {
   if (seesAll(user.role)) return { all: true };

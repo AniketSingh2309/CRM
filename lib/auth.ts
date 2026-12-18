@@ -64,13 +64,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.color = db?.color ?? 5;
         token.teamId = db?.teamId ?? null;
       }
-      // Refresh role/color/team from DB when the session is updated.
+      // Refresh role/color/team (and name/picture) from DB when the session is
+      // updated — e.g. after the user changes their profile picture.
       if (trigger === "update" && token.uid) {
         const db = await prisma.user.findUnique({ where: { id: token.uid as string } });
         if (db) {
           token.role = db.role;
           token.color = db.color;
           token.teamId = db.teamId ?? null;
+          token.name = db.name ?? token.name;
+          token.picture = db.image ?? null;
         }
       }
       return token;

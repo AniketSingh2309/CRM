@@ -18,8 +18,8 @@ export const ROLE_DESC: Record<Role, string> = {
   CEO: "Sees all data — every office, combined analytics",
   COO: "Own office only, plus user management",
   ADMIN: "Own leads only, plus settings & configuration",
-  MANAGER: "Own leads only",
-  TEAM_LEAD: "Own leads only",
+  MANAGER: "Their whole team (own office)",
+  TEAM_LEAD: "Their whole team (own office)",
   TEAM: "Own leads only",
 };
 
@@ -45,9 +45,12 @@ export const ASSIGNABLE_ROLES: Role[] = ["ADMIN", "MANAGER", "TEAM_LEAD", "TEAM"
 export function seesAll(role: Role): boolean {
   return role === "CEO";
 }
-/** Visibility scoped to the members of the user's own office. COO only. */
+/**
+ * Visibility scoped to the members of the user's own office (team). COO oversees
+ * their office; a Manager / Team Lead oversees the members of their own team.
+ */
 export function seesOwnTeam(role: Role): boolean {
-  return role === "COO";
+  return role === "COO" || role === "MANAGER" || role === "TEAM_LEAD";
 }
 
 // ----------------------------- Capabilities -----------------------------
@@ -89,6 +92,13 @@ export function isAdmin(role: Role): boolean {
  */
 export function canBroadcast(role: Role): boolean {
   return role === "CEO" || role === "COO" || role === "TEAM_LEAD";
+}
+/**
+ * May create a group chat and manage its membership. Managers & team leads
+ * (and executives/admins above them) can; plain TEAM members cannot.
+ */
+export function canCreateGroup(role: Role): boolean {
+  return role !== "TEAM";
 }
 
 /** Legacy helper kept for callers that pass an action string. */

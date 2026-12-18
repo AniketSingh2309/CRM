@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plug, Columns3, Tags, Workflow, Mail, Users, KeyRound } from "lucide-react";
+import { Plug, Columns3, Tags, Workflow, Mail, Users, KeyRound, UserCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Scope = "all" | "settings" | "users";
 const ITEMS: { href: string; label: string; icon: typeof Plug; scope: Scope }[] = [
+  { href: "/settings/profile", label: "My Profile", icon: UserCircle, scope: "all" },
   { href: "/settings/integrations", label: "My Integrations", icon: Plug, scope: "all" },
   { href: "/settings/account", label: "Change Password", icon: KeyRound, scope: "all" },
   { href: "/settings/users", label: "Users & Teams", icon: Users, scope: "users" },

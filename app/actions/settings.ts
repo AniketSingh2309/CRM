@@ -8,6 +8,7 @@ import {
   requireUser,
   requireCan,
   canManageUsers,
+  canManageSettings,
   ASSIGNABLE_ROLES,
   ROLE_COLOR,
 } from "@/lib/rbac";
@@ -15,12 +16,23 @@ import { hashPassword } from "@/lib/password";
 import { run, type ActionResult } from "@/lib/actionResult";
 import type { Role } from "@prisma/client";
 
-// ---------------- Stages ----------------
-export async function createStage(name: string): Promise<ActionResult> {
+// ---------------- Stages (scoped to a pipeline) ----------------
+
+/** The pipeline owner, or an admin/CEO, may edit that pipeline's stages. */
+async function assertCanEditPipeline(pipelineId: string, userId: string, role: Role): Promise<string | null> {
+  const pipeline = await prisma.pipeline.findUnique({ where: { id: pipelineId }, select: { ownerId: true } });
+  if (!pipeline) return "Pipeline not found.";
+  if (pipeline.ownerId !== userId && !canManageSettings(role)) return "You can't edit this pipeline.";
+  return null;
+}
+
+export async function createStage(pipelineId: string, name: string): Promise<ActionResult> {
   return run(async () => {
-    await requireAdmin();
-    const max = await prisma.stage.aggregate({ _max: { sequence: true } });
-    await prisma.stage.create({ data: { name, sequence: (max._max.sequence ?? 0) + 1 } });
+    const me = await requireUser();
+    const err = await assertCanEditPipeline(pipelineId, me.id, me.role);
+    if (err) return { ok: false, error: err };
+    const max = await prisma.stage.aggregate({ where: { pipelineId }, _max: { sequence: true } });
+    await prisma.stage.create({ data: { name, sequence: (max._max.sequence ?? 0) + 1, pipelineId } });
     revalidatePath("/settings/stages");
     revalidatePath("/crm/pipeline");
     return { ok: true };
@@ -32,7 +44,11 @@ export async function updateStage(
   data: { name?: string; isWon?: boolean; isFolded?: boolean; requirements?: string }
 ): Promise<ActionResult> {
   return run(async () => {
-    await requireAdmin();
+    const me = await requireUser();
+    const stage = await prisma.stage.findUnique({ where: { id }, select: { pipelineId: true } });
+    if (!stage?.pipelineId) return { ok: false, error: "Stage not found." };
+    const err = await assertCanEditPipeline(stage.pipelineId, me.id, me.role);
+    if (err) return { ok: false, error: err };
     await prisma.stage.update({ where: { id }, data });
     revalidatePath("/settings/stages");
     revalidatePath("/crm/pipeline");
@@ -42,7 +58,11 @@ export async function updateStage(
 
 export async function deleteStage(id: string): Promise<ActionResult> {
   return run(async () => {
-    await requireAdmin();
+    const me = await requireUser();
+    const stage = await prisma.stage.findUnique({ where: { id }, select: { pipelineId: true } });
+    if (!stage?.pipelineId) return { ok: false, error: "Stage not found." };
+    const err = await assertCanEditPipeline(stage.pipelineId, me.id, me.role);
+    if (err) return { ok: false, error: err };
     const count = await prisma.lead.count({ where: { stageId: id } });
     if (count > 0) return { ok: false, error: `Cannot delete: ${count} lead(s) in this stage.` };
     await prisma.stage.delete({ where: { id } });
@@ -54,7 +74,12 @@ export async function deleteStage(id: string): Promise<ActionResult> {
 
 export async function reorderStages(orderedIds: string[]): Promise<ActionResult> {
   return run(async () => {
-    await requireAdmin();
+    const me = await requireUser();
+    if (orderedIds.length === 0) return { ok: true };
+    const first = await prisma.stage.findUnique({ where: { id: orderedIds[0] }, select: { pipelineId: true } });
+    if (!first?.pipelineId) return { ok: false, error: "Stage not found." };
+    const err = await assertCanEditPipeline(first.pipelineId, me.id, me.role);
+    if (err) return { ok: false, error: err };
     await prisma.$transaction(
       orderedIds.map((id, i) => prisma.stage.update({ where: { id }, data: { sequence: i + 1 } }))
     );

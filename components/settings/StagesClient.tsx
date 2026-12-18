@@ -14,7 +14,7 @@ import { Hl } from "@/components/brand/Highlight";
 
 type Stage = { id: string; name: string; sequence: number; isWon: boolean; isFolded: boolean; requirements: string | null };
 
-export function StagesClient({ stages: initial }: { stages: Stage[] }) {
+export function StagesClient({ stages: initial, pipelineId }: { stages: Stage[]; pipelineId: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const [stages, setStages] = useState(initial);
@@ -32,7 +32,7 @@ export function StagesClient({ stages: initial }: { stages: Stage[] }) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto w-full max-w-6xl p-6">
       <h1 className="mb-4 text-xl font-bold tracking-tight text-gray-900">Pipeline <Hl>Stages</Hl></h1>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -60,7 +60,12 @@ export function StagesClient({ stages: initial }: { stages: Stage[] }) {
         <button
           className="o-btn o-btn-primary"
           disabled={!newName.trim()}
-          onClick={async () => { await createStage(newName.trim()); setNewName(""); router.refresh(); }}
+          onClick={async () => {
+            const res = await createStage(pipelineId, newName.trim());
+            if (!res.ok) { toast({ kind: "danger", title: "Cannot add stage", message: res.error }); return; }
+            setNewName("");
+            router.refresh();
+          }}
         >
           <Plus size={14} /> Add Stage
         </button>
