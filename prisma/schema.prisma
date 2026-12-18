@@ -1,0 +1,470 @@
+// Core5 CRM — Prisma schema
+// First module of a module-ready internal ERP. PostgreSQL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------- Enums -----------------------------
+
+enum Role {
+  CEO
+  COO
+  ADMIN
+  MANAGER
+  TEAM_LEAD
+  TEAM
+}
+
+enum InstitutionType {
+  SCHOOL
+  COLLEGE
+  UNIVERSITY
+  COACHING
+  OTHER
+}
+
+enum CallOutcome {
+  CONNECTED
+  NO_ANSWER
+  BUSY
+  CALLBACK
+  WRONG_NUMBER
+}
+
+enum ActivityType {
+  CALL
+  EMAIL
+  MEETING
+  TODO
+  FOLLOW_UP
+}
+
+enum MessageType {
+  NOTE
+  EMAIL_OUT
+  EMAIL_IN
+  SYSTEM
+  CALL
+  MEETING
+}
+
+enum AutomationTrigger {
+  ON_CREATE
+  ON_STAGE_CHANGE
+  ON_FIELD_CHANGE
+  ON_INACTIVITY_DAYS
+}
+
+enum MeetingStatus {
+  PLANNED
+  DONE
+  CANCELLED
+}
+
+enum SyncJobType {
+  CALENDAR_INSERT
+  CALENDAR_PATCH
+  CALENDAR_DELETE
+  GMAIL_SEND
+}
+
+enum SyncJobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+// ----------------------------- Auth.js models -----------------------------
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ----------------------------- Core models -----------------------------
+
+model User {
+  id                     String   @id @default(cuid())
+  name                   String?
+  email                  String   @unique
+  emailVerified          DateTime?
+  image                  String?
+  role                   Role     @default(TEAM)
+  color                  Int      @default(5) // avatar + calendar colour index 0-11
+  passwordHash           String?  @db.Text // scrypt hash for username/password login
+
+  // Team membership — COO/Manager visibility is scoped to their team's members.
+  teamId                 String?
+  team                   Team?    @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+
+  // Google integration
+  googleRefreshTokenEnc  String?  @db.Text
+  gmailHistoryId         String?
+  calendarSyncToken      String?  @db.Text
+  gmailConnected         Boolean  @default(false)
+  calendarConnected      Boolean  @default(false)
+  needsReconnect         Boolean  @default(false)
+  lastGmailSyncAt        DateTime?
+  lastCalendarSyncAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+
+  leads          Lead[]      @relation("SalespersonLeads")
+  callsMade      CallLog[]   @relation("CalledBy")
+  lastCalledLeads Lead[]     @relation("LastCalledBy")
+  meetings       Meeting[]   @relation("MeetingOrganizer")
+  activities     Activity[]  @relation("ActivityAssignee")
+  messages       Message[]   @relation("MessageAuthor")
+  followers      Follower[]
+  savedFilters   SavedFilter[]
+  syncJobs       SyncQueue[]
+
+  dmSent         DirectMessage[] @relation("DMSent")
+  dmReceived     DirectMessage[] @relation("DMReceived")
+
+  @@index([email])
+  @@index([teamId])
+}
+
+/// Private 1:1 chat between two users (internal team messaging).
+model DirectMessage {
+  id          String    @id @default(cuid())
+  senderId    String
+  recipientId String
+  body        String    @db.Text
+  fileKey     String? // stored filename on disk (under /storage/dm)
+  fileName    String? // original filename shown to users
+  fileType    String? // MIME type
+  fileSize    Int? // size in bytes (<= 1 GiB)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  sender    User @relation("DMSent", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("DMReceived", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId, createdAt])
+  @@index([recipientId, readAt])
+  @@index([createdAt])
+}
+
+// Ephemeral "X is typing to Y" markers for the chat. A row is upserted on each
+// keystroke ping and considered live for a few seconds; safe to clear any time.
+model TypingPing {
+  fromId String
+  toId   String
+  at     DateTime @default(now())
+
+  @@id([fromId, toId])
+  @@index([toId, at])
+}
+
+model Team {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  color         Int      @default(3) // palette index for the team badge
+  targetRevenue Decimal  @default(0) @db.Decimal(14, 2) // annual ₹ revenue target (office)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  members User[] @relation("TeamMembers")
+}
+
+model Stage {
+  id           String  @id @default(cuid())
+  name         String
+  sequence     Int     @default(0)
+  isWon        Boolean @default(false)
+  isFolded     Boolean @default(false)
+  requirements String? @db.Text // tooltip shown on the column
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  leads Lead[]
+
+  @@index([sequence])
+}
+
+model Tag {
+  id    String @id @default(cuid())
+  name  String @unique
+  color Int    @default(0) // 0-11 Odoo palette
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  leads Lead[] @relation("LeadTags")
+}
+
+model Lead {
+  id              String          @id @default(cuid())
+  name            String // opportunity title
+  institutionName String
+  institutionType InstitutionType @default(SCHOOL)
+
+  contactName String?
+  designation String?
+  phone       String?
+  mobile      String?
+  email       String?
+  website     String?
+
+  street  String?
+  area    String?
+  city    String?
+  state   String?
+  pincode String?
+  country String? @default("India")
+
+  stageId         String
+  priority        Int     @default(0) // 0-3
+  expectedRevenue Decimal @default(0) @db.Decimal(14, 2)
+  probability     Int     @default(0)
+
+  salespersonId String?
+  source        String?
+
+  calledOn   DateTime?
+  calledById String?
+  meetingOn  DateTime? // computed from next Meeting, editable
+
+  description String?   @db.Text // internal notes (rich text)
+  lostReason String?
+  active     Boolean   @default(true)
+  wonAt      DateTime?
+  lostAt     DateTime?
+  color      Int       @default(0) // kanban colour index
+
+  lastActivityAt DateTime? // used by inactivity automation
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stage       Stage      @relation(fields: [stageId], references: [id])
+  salesperson User?      @relation("SalespersonLeads", fields: [salespersonId], references: [id])
+  calledBy    User?      @relation("LastCalledBy", fields: [calledById], references: [id])
+  tags        Tag[]      @relation("LeadTags")
+  callLogs    CallLog[]
+  meetings    Meeting[]
+  activities  Activity[]
+  messages    Message[]
+  followers   Follower[]
+
+  @@index([stageId])
+  @@index([salespersonId])
+  @@index([email])
+  @@index([phone])
+  @@index([mobile])
+  @@index([active])
+  @@index([institutionName])
+  @@index([createdAt])
+}
+
+model CallLog {
+  id          String      @id @default(cuid())
+  leadId      String
+  calledById  String?
+  calledAt    DateTime    @default(now())
+  durationMin Int         @default(0)
+  outcome     CallOutcome @default(CONNECTED)
+  summary     String?     @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead     Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  calledBy User? @relation("CalledBy", fields: [calledById], references: [id])
+
+  @@index([leadId])
+  @@index([calledAt])
+}
+
+model Meeting {
+  id              String        @id @default(cuid())
+  leadId          String
+  organizerId     String?
+  title           String
+  description     String?       @db.Text
+  start           DateTime
+  end             DateTime
+  attendees       String[] // emails
+  location        String?
+  googleEventId   String?
+  googleCalendarId String?      @default("primary")
+  meetLink        String?
+  status          MeetingStatus @default(PLANNED)
+  isReminderOnly  Boolean       @default(false) // 15-min activity reminders, no Meet
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead      Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  organizer User? @relation("MeetingOrganizer", fields: [organizerId], references: [id])
+
+  @@index([leadId])
+  @@index([start])
+  @@index([googleEventId])
+}
+
+model Activity {
+  id           String       @id @default(cuid())
+  leadId       String
+  type         ActivityType @default(TODO)
+  summary      String
+  note         String?      @db.Text
+  dueDate      DateTime
+  assignedToId String?
+  doneAt       DateTime?
+  doneFeedback String?      @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation("ActivityAssignee", fields: [assignedToId], references: [id])
+
+  @@index([leadId])
+  @@index([dueDate])
+  @@index([assignedToId])
+  @@index([doneAt])
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  leadId         String
+  authorId       String? // null for external email
+  type           MessageType @default(NOTE)
+  body           String      @db.Text // sanitized HTML
+  subject        String?
+  gmailMessageId String?
+  gmailThreadId  String?
+  fromEmail      String?
+  toEmails       String[]
+  ccEmails       String[]
+  attachments    Json? // [{filename, mimeType, attachmentId, size}]
+  trackingValues Json? // [{field, label, oldValue, newValue}]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead   Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author User? @relation("MessageAuthor", fields: [authorId], references: [id])
+
+  @@index([leadId])
+  @@index([gmailMessageId])
+  @@index([gmailThreadId])
+  @@index([type])
+}
+
+model Follower {
+  id     String @id @default(cuid())
+  leadId String
+  userId String
+
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([leadId, userId])
+  @@index([leadId])
+}
+
+model AutomationRule {
+  id        String            @id @default(cuid())
+  name      String
+  trigger   AutomationTrigger
+  condition Json? // e.g. {toStageId} or {days}
+  actions   Json // array: [{kind, ...}]
+  active    Boolean           @default(true)
+  sequence  Int               @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model EmailTemplate {
+  id       String @id @default(cuid())
+  name     String
+  subject  String
+  bodyHtml String @db.Text // with {{lead.contactName}} placeholders
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedFilter {
+  id        String  @id @default(cuid())
+  userId    String
+  name      String
+  domain    Json // serialized search state
+  isDefault Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SyncQueue {
+  id          String        @id @default(cuid())
+  userId      String?
+  type        SyncJobType
+  status      SyncJobStatus @default(PENDING)
+  payload     Json
+  attempts    Int           @default(0)
+  maxAttempts Int           @default(5)
+  nextRunAt   DateTime      @default(now())
+  lastError   String?       @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([nextRunAt])
+}
