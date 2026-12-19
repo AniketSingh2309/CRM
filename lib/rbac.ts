@@ -93,20 +93,44 @@ export type ResolvedScope = { all: true } | { all: false; userIds: string[] };
 
 /**
  * Resolves which salespeople's leads the given user may see.
- * CEO => everything; COO / MANAGER / TEAM_LEAD => the members of their own team
- * (office); everyone else, or a user with no team => only themselves.
+ * - CEO / COO / ADMIN => everything (all offices & teams)
+ * - MANAGER => members of their own team plus all lower-tier roles (TEAM_LEAD, TEAM)
+ * - TEAM_LEAD => members of their own team
+ * - TEAM (or TEAM_LEAD with no team) => only themselves
  */
 export async function resolveScope(user: SessionUser): Promise<ResolvedScope> {
-  if (seesAll(user.role)) return { all: true };
-  if (seesOwnTeam(user.role) && user.teamId) {
+  // Read live role & teamId from DB so admin changes apply immediately without re-login.
+  const current = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { role: true, teamId: true },
+  });
+  const role = current?.role ?? user.role;
+  const teamId = current ? current.teamId : user.teamId;
+
+  if (seesAll(role)) return { all: true };
+
+  if (role === "MANAGER") {
+    const or: Prisma.UserWhereInput[] = [{ role: { in: ["TEAM_LEAD", "TEAM"] } }];
+    if (teamId) or.push({ teamId });
     const members = await prisma.user.findMany({
-      where: { teamId: user.teamId },
+      where: { OR: or },
       select: { id: true },
     });
     const ids = members.map((m) => m.id);
     if (!ids.includes(user.id)) ids.push(user.id);
     return { all: false, userIds: ids };
   }
+
+  if (seesOwnTeam(role) && teamId) {
+    const members = await prisma.user.findMany({
+      where: { teamId },
+      select: { id: true },
+    });
+    const ids = members.map((m) => m.id);
+    if (!ids.includes(user.id)) ids.push(user.id);
+    return { all: false, userIds: ids };
+  }
+
   return { all: false, userIds: [user.id] };
 }
 

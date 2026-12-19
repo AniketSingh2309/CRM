@@ -152,17 +152,24 @@ export function TeamStats({ stats, people = [] }: { stats: TeamStatsData; people
       </div>
 
       {/* Detailed per-salesperson lead books */}
-      <div className="mt-2">
-        <h2 className="mb-1 text-lg font-bold tracking-tight text-gray-900">Each person&apos;s <Hl>leads</Hl></h2>
-        <p className="mb-3 text-sm font-medium text-gray-500">Every lead owned by each person, with its current stage. Click a lead to open it.</p>
-        <div className="flex flex-col gap-3">
-          {people.map((p) => (
-            <PersonBook key={p.userId} person={p} />
-          ))}
-          {people.length === 0 && (
-            <div className="o-card p-6 text-center font-medium text-gray-400">No leads yet.</div>
-          )}
-        </div>
+      <PersonLeadsSection people={people} />
+    </div>
+  );
+}
+
+/** Expandable per-person lead books so higher roles can inspect team members' leads. */
+export function PersonLeadsSection({ people }: { people: PersonLeads[] }) {
+  return (
+    <div className="mt-2">
+      <h2 className="mb-1 text-lg font-bold tracking-tight text-gray-900">Each person&apos;s <Hl>leads</Hl></h2>
+      <p className="mb-3 text-sm font-medium text-gray-500">Every lead owned by each person, with its current stage. Click a lead to open it.</p>
+      <div className="flex flex-col gap-3">
+        {people.map((p) => (
+          <PersonBook key={p.userId} person={p} />
+        ))}
+        {people.length === 0 && (
+          <div className="o-card p-6 text-center font-medium text-gray-400">No leads yet.</div>
+        )}
       </div>
     </div>
   );

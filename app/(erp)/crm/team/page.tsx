@@ -23,8 +23,9 @@ export default async function TeamPage({
   // CEO & COO get the redesigned activity portal with the period switch.
   if (hasExecPortal(user.role)) {
     const period: ExecPeriod = isExecPeriod(searchParams?.period) ? searchParams.period : "monthly";
-    const [dashboard, stages, salespeople, team] = await Promise.all([
+    const [dashboard, peopleLeads, stages, salespeople, team] = await Promise.all([
       getExecDashboard(scope, period),
+      getTeamLeads(scope),
       getStagesLite(),
       getSalespeople(),
       user.teamId
@@ -43,6 +44,7 @@ export default async function TeamPage({
           isCeo={isCeo}
           stages={stages}
           salespeople={salespeople}
+          peopleLeads={peopleLeads}
         />
       </div>
     );

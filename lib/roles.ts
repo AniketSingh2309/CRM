@@ -16,9 +16,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 /** One-line description of what each role can see. */
 export const ROLE_DESC: Record<Role, string> = {
   CEO: "Sees all data — every office, combined analytics",
-  COO: "Own office only, plus user management",
-  ADMIN: "Own leads only, plus settings & configuration",
-  MANAGER: "Their whole team (own office)",
+  COO: "Sees all lower teams & offices, plus user management",
+  ADMIN: "Sees all teams & leads, plus settings & configuration",
+  MANAGER: "Own team and all Team Lead / Team members",
   TEAM_LEAD: "Their whole team (own office)",
   TEAM: "Own leads only",
 };
@@ -39,18 +39,17 @@ export const ASSIGNABLE_ROLES: Role[] = ["ADMIN", "MANAGER", "TEAM_LEAD", "TEAM"
 // ----------------------------- Visibility -----------------------------
 
 /**
- * Visibility spans every office (read everything). Only the CEO sees all data;
- * every other role is isolated to their own leads (COO is office-scoped below).
+ * Visibility spans every office/team (read all lower teams' data).
+ * CEO, COO, and ADMIN oversee all teams across the company.
  */
 export function seesAll(role: Role): boolean {
-  return role === "CEO";
+  return role === "CEO" || role === "COO" || role === "ADMIN";
 }
 /**
- * Visibility scoped to the members of the user's own office (team). COO oversees
- * their office; a Manager / Team Lead oversees the members of their own team.
+ * Visibility scoped to the user's own team (plus lower-tier roles for MANAGER).
  */
 export function seesOwnTeam(role: Role): boolean {
-  return role === "COO" || role === "MANAGER" || role === "TEAM_LEAD";
+  return role === "MANAGER" || role === "TEAM_LEAD";
 }
 
 // ----------------------------- Capabilities -----------------------------

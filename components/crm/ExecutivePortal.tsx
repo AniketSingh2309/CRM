@@ -4,10 +4,12 @@ import { Avatar } from "@/components/ui/avatar";
 import { RoleBadge } from "@/components/ui/RoleBadge";
 import { PeriodTabs } from "@/components/crm/PeriodTabs";
 import { ExecNewLeadButton } from "@/components/crm/ExecNewLeadButton";
+import { PersonLeadsSection } from "@/components/crm/TeamStats";
 import { formatINR, formatINRCompact, ODOO_COLORS } from "@/lib/utils";
 import { EXEC_PERIODS } from "@/lib/periods";
 import { ROLE_LABEL } from "@/lib/roles";
 import type { ExecDashboard } from "@/lib/queries/executive";
+import type { PersonLeads } from "@/lib/queries/team";
 import type { Role } from "@prisma/client";
 
 /**
@@ -25,6 +27,7 @@ export function ExecutivePortal({
   isCeo,
   stages,
   salespeople,
+  peopleLeads = [],
 }: {
   dashboard: ExecDashboard;
   title: string;
@@ -32,6 +35,7 @@ export function ExecutivePortal({
   isCeo: boolean;
   stages: { id: string; name: string }[];
   salespeople: { id: string; name: string | null; email: string }[];
+  peopleLeads?: PersonLeads[];
 }) {
   const { kpis, people, byStage, pipelineByPerson, offices, revenueTrend, revenueGrowthPct, targets } = dashboard;
   const periodMeta = EXEC_PERIODS.find((p) => p.key === dashboard.period)!;
@@ -183,6 +187,9 @@ export function ExecutivePortal({
           </table>
         </div>
       </div>
+
+      {/* Per-person lead books so CEO & COO can drill into team members' leads */}
+      <PersonLeadsSection people={peopleLeads} />
     </div>
   );
 }
